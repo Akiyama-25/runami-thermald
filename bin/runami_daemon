@@ -303,12 +303,13 @@ get_top_app() {
 
     # 策略 2: 降级回退至 /dev/cpuset/top-app 进程池深度过滤扫描
     for p in /dev/cpuset/top-app/cgroup.procs /dev/cpuset/top-app/tasks; do
-        if [ -f "$p" ]; then
+        if [ -r "$p" ]; then
             for pid in $(cat "$p" 2>/dev/null); do
-                if [ -d "/proc/$pid" ]; then
-                    local cmd=$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | head -n1)
+                if [ -r "/proc/$pid/cmdline" ]; then
+                    local cmd=$(cat "/proc/$pid/cmdline" 2>/dev/null | tr '\0' '\n' | head -n1)
                     if [ -n "$cmd" ] && ! is_ignored_app "$cmd"; then
                         case "$cmd" in
+                            */*) ;;
                             *.*)
                                 echo "$cmd"
                                 return
@@ -317,6 +318,7 @@ get_top_app() {
                     fi
                 fi
             done
+            break
         fi
     done
 
