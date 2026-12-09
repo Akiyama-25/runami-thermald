@@ -64,7 +64,8 @@ show_help() {
     echo "  restart           重启守护进程"
     echo "  get-config        输出当前配置文件 JSON"
     echo "  save-config <b64> 接收 base64 编码的 JSON 并保存为配置文件"
-    echo "  set-power <W>     设定充电目标功率 (如 18, 27, 33, 45, 67, 90)"
+    echo "  set-power <W>     设定充电目标功率 (如 5, 10, 18, 27, 33, 45, 67, 90, 120)"
+    echo "  set-charge-temp <°C> 设定 xm_power 电池高温退让阈值 (如 36-50)"
     echo "  set-charge-switch <0|1> 开启或关闭 xm_power 充电调控"
     echo "  games             列出当前 Scene 联动识别到的游戏列表"
     echo "  diagnose          全面诊断系统温控节点与 xm_power 状态"
@@ -134,6 +135,22 @@ case "$1" in
             echo "SUCCESS: Charge target watts updated to ${watts}W"
         else
             echo "错误: 请提供目标功率值 (例如: runami_ctl set-power 45)"
+            exit 1
+        fi
+        ;;
+    set-charge-temp)
+        if [ -n "$2" ]; then
+            local temp="$2"
+            echo "设置 xm_power 电池高温退让阈值为: ${temp}°C"
+            if [ -f "${CONFIG_FILE}" ]; then
+                if grep -q '"battery_protect_temp"' "${CONFIG_FILE}" 2>/dev/null; then
+                    sed -i -E "s/"battery_protect_temp"[[:space:]]*:[[:space:]]*[0-9]+/"battery_protect_temp": ${temp}/" "${CONFIG_FILE}" 2>/dev/null
+                fi
+                reload_daemon
+            fi
+            echo "SUCCESS: Charge protect temp updated to ${temp}C"
+        else
+            echo "错误: 请提供退让温度值 (例如: runami_ctl set-charge-temp 44)"
             exit 1
         fi
         ;;

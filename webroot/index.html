@@ -273,17 +273,33 @@
 
           <div class="m3e-section-title">目标充入功率</div>
           <div class="m3e-watt-grid wattage-group">
+            <button class="m3e-watt-card" data-watts="5"><span class="m3e-watt-num">5W</span></button>
+            <button class="m3e-watt-card" data-watts="10"><span class="m3e-watt-num">10W</span></button>
             <button class="m3e-watt-card" data-watts="18"><span class="m3e-watt-num">18W</span></button>
             <button class="m3e-watt-card" data-watts="27"><span class="m3e-watt-num">27W</span></button>
             <button class="m3e-watt-card" data-watts="33"><span class="m3e-watt-num">33W</span></button>
             <button class="m3e-watt-card active" data-watts="45"><span class="m3e-watt-num">45W</span></button>
             <button class="m3e-watt-card" data-watts="67"><span class="m3e-watt-num">67W</span></button>
             <button class="m3e-watt-card" data-watts="90"><span class="m3e-watt-num">90W</span></button>
+            <button class="m3e-watt-card" data-watts="120"><span class="m3e-watt-num">120W</span></button>
           </div>
 
-          <div class="m3e-row" style="margin-top: 14px;">
-            <span class="m3e-row-label">电池高温退让</span>
-            <span class="m3e-row-value warn-text mono">46°C (自动降档)</span>
+          <!-- xm_power 电池高温退让阈值 -->
+          <div class="m3e-slider-wrap" style="margin-top: 16px;">
+            <div class="m3e-slider-header">
+              <span class="m3e-row-label">xm_power 电池高温退让</span>
+              <span class="m3e-slider-badge highlight mono" id="charge-protect-display">46 °C</span>
+            </div>
+            <div class="m3e-range-track-container">
+              <input type="range" class="m3e-slider" id="charge-protect-slider" min="36" max="50" step="1" value="46">
+              <div class="m3e-slider-bubble" id="charge-protect-bubble">46°C</div>
+            </div>
+            <div class="m3e-slider-scale">
+              <span>36°C (低温)</span>
+              <span>42°C (均衡)</span>
+              <span>46°C (默认)</span>
+              <span>50°C (激进)</span>
+            </div>
           </div>
         </div>
       </div>
