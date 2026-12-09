@@ -325,6 +325,15 @@ async function loadConfig() {
           btn.classList.toggle("active", btn.getAttribute("data-watts") == w);
         });
       }
+
+      const protectSlider = document.getElementById("charge-protect-slider");
+      const protectDisplay = document.getElementById("charge-protect-display");
+      if (protectSlider && appConfig.charge_control) {
+        const pt = parseInt(appConfig.charge_control.battery_protect_temp, 10) || 46;
+        protectSlider.value = pt;
+        protectSlider.dispatchEvent(new Event("input"));
+        if (protectDisplay) protectDisplay.innerText = `${pt} °C`;
+      }
     } catch (e) {
       console.warn("解析配置失败", e);
     }
@@ -392,6 +401,7 @@ function setupSliderWithBubble(sliderId, displayId, bubbleId, unit = "°C") {
 
 setupSliderWithBubble("profile-trip-slider", "profile-trip-display", "profile-trip-bubble", "°C");
 setupSliderWithBubble("profile-hysteresis-slider", "profile-hysteresis-display", "profile-hysteresis-bubble", "°C");
+setupSliderWithBubble("charge-protect-slider", "charge-protect-display", "charge-protect-bubble", "°C");
 
 // 10. 更新温度墙编辑器表单
 function updateProfileEditor() {
@@ -502,6 +512,19 @@ document.querySelectorAll(".wattage-group button").forEach((btn) => {
     }
     fetchStatus();
   });
+});
+
+document.getElementById("charge-protect-slider")?.addEventListener("change", async (e) => {
+  const temp = parseInt(e.target.value, 10);
+  if (appConfig) {
+    if (!appConfig.charge_control) appConfig.charge_control = {};
+    appConfig.charge_control.battery_protect_temp = temp;
+    await saveConfigToDevice(`xm_power 高温退让已设为 ${temp}°C`);
+  } else {
+    await ksuExec(`${DAEMON_CLI} set-charge-temp ${temp}`);
+    showToast(`xm_power 高温退让已设为 ${temp}°C`);
+  }
+  fetchStatus();
 });
 
 // 13. 一键复制前台活动包名

@@ -64,8 +64,9 @@ load_config() {
     WALL_DAILY=$(grep -A 8 '"screen_on_daily"' "${CONFIG_FILE}" 2>/dev/null | grep '"thermal_wall"' | grep -o '[0-9]*' | head -n1)
     WALL_CHARGE=$(grep -A 8 '"screen_on_charge"' "${CONFIG_FILE}" 2>/dev/null | grep '"thermal_wall"' | grep -o '[0-9]*' | head -n1)
     WALL_OFF_CHG=$(grep -A 8 '"screen_off_charge"' "${CONFIG_FILE}" 2>/dev/null | grep '"thermal_wall"' | grep -o '[0-9]*' | head -n1)
-    TARGET_W=$(grep -A 8 '"charge_control"' "${CONFIG_FILE}" 2>/dev/null | grep '"target_watts"' | grep -o '[0-9]*' | head -n1)
-    CHARGE_ENABLED=$(grep -A 8 '"charge_control"' "${CONFIG_FILE}" 2>/dev/null | grep '"enabled"' | grep -oE 'true|false' | head -n1)
+    TARGET_W=$(grep -A 10 '"charge_control"' "${CONFIG_FILE}" 2>/dev/null | grep '"target_watts"' | grep -o '[0-9]*' | head -n1)
+    CHARGE_ENABLED=$(grep -A 10 '"charge_control"' "${CONFIG_FILE}" 2>/dev/null | grep '"enabled"' | grep -oE 'true|false' | head -n1)
+    BATT_PROTECT_TEMP=$(grep -A 10 '"charge_control"' "${CONFIG_FILE}" 2>/dev/null | grep '"battery_protect_temp"' | grep -o '[0-9]*' | head -n1)
 
     WALL_GAME=${WALL_GAME:-52}
     WALL_DAILY=${WALL_DAILY:-46}
@@ -73,6 +74,7 @@ load_config() {
     WALL_OFF_CHG=${WALL_OFF_CHG:-45}
     TARGET_W=${TARGET_W:-45}
     CHARGE_ENABLED=${CHARGE_ENABLED:-true}
+    BATT_PROTECT_TEMP=${BATT_PROTECT_TEMP:-46}
 
     CUSTOM_GAMES=$(awk '/"custom_games"/, /]/' "${CONFIG_FILE}" 2>/dev/null | grep -o '"[a-zA-Z0-9_.]\+"' | grep '\.' | tr -d '"' | tr '\n' ' ')
     WALL_OFF_IDLE=$(grep -A 8 '"screen_off_idle"' "${CONFIG_FILE}" 2>/dev/null | grep '"thermal_wall"' | grep -o '[0-9]*' | head -n1)
@@ -430,8 +432,12 @@ regulate_charging() {
         fi
     fi
 
-    # 5. 异常跌落断流自愈守护 (针对跌至 <=2W 的协议死锁/档位锁死)
-    if [ "$BATT_WATTS" -le 2 ]; then
+    # 5. 异常跌落断流自愈守护 (针对跌至 <=2W 或超低功率挡 <=1W 的协议死锁/档位锁死)
+    local low_watt_thresh=2
+    if [ "$effective_target" -le 5 ]; then
+        low_watt_thresh=1
+    fi
+    if [ "$BATT_WATTS" -le "$low_watt_thresh" ]; then
         STUCK_LOW_WATTS_COUNT=$(( ${STUCK_LOW_WATTS_COUNT:-0} + 1 ))
         if [ "$STUCK_LOW_WATTS_COUNT" -ge 3 ]; then
             log "[xm_power 自愈] 检测到充电异常跌落至 ${BATT_WATTS}W (电量 ${BATT_SOC}%)，执行重置握手自愈"
@@ -464,14 +470,31 @@ regulate_charging() {
     local cur_gear=$(cat "${XM_CHARGER}/wired_ctrl_limit" 2>/dev/null)
     cur_gear=${cur_gear:-0}
 
-    # 7. 宽死区闭环步进调控 (上浮 5W 才降流，下潜 6W 才提流；0 为最高速，10 为安全下限)
+    # 7. 自适应死区 + 自定义电池高温退让闭环步进调控 (0 为最高速，10 为安全下限)
+    local protect_temp="${BATT_PROTECT_TEMP:-46}"
+    local hi_band=5
+    local lo_band=6
+    if [ "$effective_target" -le 10 ]; then
+        hi_band=2
+        lo_band=2
+    elif [ "$effective_target" -le 20 ]; then
+        hi_band=3
+        lo_band=4
+    fi
+
     local new_gear="$cur_gear"
-    if [ "$BATT_WATTS" -gt "$((effective_target + 5))" ]; then
+    local backoff_triggered=0
+    if [ "$BATT_TEMP" -ge "$protect_temp" ]; then
+        if [ "$cur_gear" -lt 10 ]; then
+            new_gear=$((cur_gear + 1))
+            backoff_triggered=1
+        fi
+    elif [ "$BATT_WATTS" -gt "$((effective_target + hi_band))" ]; then
         if [ "$cur_gear" -lt 10 ]; then
             new_gear=$((cur_gear + 1))
         fi
-    elif [ "$BATT_WATTS" -lt "$((effective_target - 6))" ]; then
-        if [ "$BATT_TEMP" -lt 45 ] && [ "$cur_gear" -gt 0 ]; then
+    elif [ "$BATT_WATTS" -lt "$((effective_target - lo_band))" ]; then
+        if [ "$BATT_TEMP" -lt "$((protect_temp - 1))" ] && [ "$cur_gear" -gt 0 ]; then
             new_gear=$((cur_gear - 1))
         fi
     fi
@@ -482,7 +505,11 @@ regulate_charging() {
         echo "$new_gear" > "${XM_CHARGER}/wired_ctrl_limit" 2>/dev/null
         LAST_CHG_REMOVE=1
         LAST_CHG_GEAR="$new_gear"
-        log "[xm_power] 稳充调控: 目标:${effective_target}W (设定:${target_w}W, SOC:${BATT_SOC}%) | 实时:${BATT_WATTS}W | 档位:${cur_gear}->${new_gear}"
+        if [ "$backoff_triggered" -eq 1 ]; then
+            log "[xm_power 高温退让] 电池 ${BATT_TEMP}°C >= 退让阈值 ${protect_temp}°C | 实时:${BATT_WATTS}W | 档位:${cur_gear}->${new_gear}"
+        else
+            log "[xm_power] 稳充调控: 目标:${effective_target}W (设定:${target_w}W, 退让:${protect_temp}°C, SOC:${BATT_SOC}%) | 实时:${BATT_WATTS}W | 档位:${cur_gear}->${new_gear}"
+        fi
     fi
 
     LAST_CHG_ADJUST_TIME=$now
